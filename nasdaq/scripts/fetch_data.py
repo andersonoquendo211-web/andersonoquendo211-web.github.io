@@ -26,15 +26,16 @@ from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 SYMBOL = "NQ=F"
-URL = ("https://query1.finance.yahoo.com/v8/finance/chart/NQ%3DF"
-       "?interval=1m&range=5d&includePrePost=true")
+def chart_url(interval, range_):
+    return ("https://query1.finance.yahoo.com/v8/finance/chart/NQ%3DF"
+            f"?interval={interval}&range={range_}&includePrePost=true")
 NY = ZoneInfo("America/New_York")
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                    "..", "data", "market.json")
 
 
-def fetch_candles():
-    req = urllib.request.Request(URL, headers={
+def fetch_candles(interval="1m", range_="5d"):
+    req = urllib.request.Request(chart_url(interval, range_), headers={
         "User-Agent": "Mozilla/5.0 (compatible; NasdaqADR/1.0)"})
     with urllib.request.urlopen(req, timeout=30) as resp:
         payload = json.loads(resp.read().decode("utf-8"))
@@ -105,6 +106,48 @@ def volume_profile(candles):
             "val": round(lo + down * band, 2)}
 
 
+
+def volume_nodes(candles, max_nodes=8):
+    """Nodos históricos: bandas de precio con concentración alta de volumen.
+
+    Reparte el volumen de cada vela en su rango (estimación), busca máximos
+    locales de banda y se queda con los más fuertes separados entre sí.
+    strength = % del volumen total histórico que cayó en esa banda.
+    """
+    if not candles:
+        return []
+    lo = min(c["low"] for c in candles); hi = max(c["high"] for c in candles)
+    span = max(hi - lo, 1.0); n = 120; band = span / n
+    vol = [0.0] * n
+    for c in candles:
+        rng = max(c["high"] - c["low"], 0.25)
+        first = max(0, int((c["low"] - lo) // band))
+        last = min(n - 1, int((c["high"] - lo) // band))
+        for b in range(first, last + 1):
+            overlap = min(c["high"], lo + (b + 1) * band) - max(c["low"], lo + b * band)
+            if overlap > 0:
+                vol[b] += c["volume"] * overlap / rng
+    total = sum(vol)
+    if total <= 0:
+        return []
+    # suavizar con vecinos para nodos estables
+    smooth = [vol[i] + 0.5 * ((vol[i-1] if i else 0) + (vol[i+1] if i < n-1 else 0))
+              for i in range(n)]
+    peaks = [i for i in range(n)
+             if smooth[i] >= (smooth[i-1] if i else 0)
+             and smooth[i] >= (smooth[i+1] if i < n-1 else 0)]
+    peaks.sort(key=lambda i: smooth[i], reverse=True)
+    chosen = []
+    for i in peaks:
+        if any(abs(i - j) < 4 for j in chosen):
+            continue
+        chosen.append(i)
+        if len(chosen) >= max_nodes:
+            break
+    return [{"price": round(lo + (i + 0.5) * band, 2),
+             "strength": round(100.0 * vol[i] / total, 2)}
+            for i in sorted(chosen)]
+
 def structure(candles):
     """Giros locales (fractal de 2 velas por lado) y texto resumen."""
     swings = []
@@ -159,7 +202,9 @@ def main():
     dates = sorted(by_session)
     current = by_session[dates[-1]]
     previous = by_session[dates[-2]] if len(dates) > 1 else current
-    shown = current if len(current) >= 400 else previous + current
+    shown = candles  # histórico intradía completo (5 días en 1 min)
+    hourly = fetch_candles("60m", "3mo")   # para 4 horas y nodos
+    daily = fetch_candles("1d", "2y")      # para 1 día y 1 semana
 
     data = {
         "updated_at": datetime.now(timezone.utc).isoformat(),
@@ -174,13 +219,16 @@ def main():
         "structure": structure(regroup(shown, 5)),
         "session_start": current[0]["time"],
         "base_interval_minutes": 1,
+        "hourly": hourly,
+        "daily": daily,
+        "nodes": volume_nodes(hourly),
     }
     os.makedirs(os.path.dirname(OUT), exist_ok=True)
     tmp = OUT + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(data, f, ensure_ascii=False)
     os.replace(tmp, OUT)
-    print(f"OK {SYMBOL}: {len(shown)} velas, último cierre "
+    print(f"OK {SYMBOL}: {len(shown)} velas 1m, {len(hourly)} horarias, {len(daily)} diarias, {len(data['nodes'])} nodos, último cierre "
           f"{shown[-1]['close']}, POC {data['profile']['poc'] if data['profile'] else '-'}"
           f" -> {os.path.normpath(OUT)}")
 

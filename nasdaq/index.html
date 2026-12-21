@@ -119,6 +119,9 @@
       <button class="toggle tf" id="tf-1" aria-pressed="false">1 min</button>
       <button class="toggle tf on" id="tf-5" aria-pressed="true">5 min</button>
       <button class="toggle tf" id="tf-15" aria-pressed="false">15 min</button>
+      <button class="toggle tf" id="tf-240" aria-pressed="false">4 horas</button>
+      <button class="toggle tf" id="tf-1440" aria-pressed="false">1 día</button>
+      <button class="toggle tf" id="tf-10080" aria-pressed="false">1 semana</button>
     </div>
     <div class="toolbar" style="margin-bottom:12px">
       <span class="lbl">MOSTRAR</span>
@@ -127,6 +130,7 @@
       <button class="toggle on" id="btn-lateral" aria-pressed="true">Perfil lateral</button>
       <button class="toggle on" id="btn-vwap" aria-pressed="true">VWAP</button>
       <button class="toggle on" id="btn-structure" aria-pressed="true">Estructura</button>
+      <button class="toggle on" id="btn-nodes" aria-pressed="true">Nodos históricos</button>
     </div>
     <div id="chart-wrap">
       <div id="chart"></div>
@@ -141,7 +145,7 @@
 
   <footer>
     <span class="adr">ADR SOFTWARE</span><br>
-POC, VAH y VAL son una estimación, no volumen medido precio por precio. Datos con 10-15 minutos de atraso. Solo visualización: esta página no compra ni vende nada.<br>El perfil lateral y el VWAP se calculan con las velas de 1 minuto de la sesión actual, repartiendo el volumen de cada vela en su rango: estimación cercana, no el tick de NinjaTrader.
+POC, VAH y VAL son una estimación, no volumen medido precio por precio. Datos con 10-15 minutos de atraso. Solo visualización: esta página no compra ni vende nada.<br>El perfil lateral y el VWAP se calculan con las velas de 1 minuto de la sesión actual, repartiendo el volumen de cada vela en su rango: estimación cercana, no el tick de NinjaTrader. Los nodos históricos son los precios donde más volumen estimado se concentró en los últimos 3 meses (velas de 1 hora repartidas en su rango); su porcentaje es la parte del volumen histórico de esa banda.
   </footer>
 </div>
 
@@ -150,7 +154,7 @@ POC, VAH y VAL son una estimación, no volumen medido precio por precio. Datos c
   "use strict";
   var $ = function(id){ return document.getElementById(id); };
   var fmt = function(n){ return n.toLocaleString("en-US",{minimumFractionDigits:2,maximumFractionDigits:2}); };
-  var groups = { prev: [], profile: [] };
+  var groups = { prev: [], profile: [], nodes: [] };
   var markers = [], candleSeries = null, volSeries = null, chart = null;
   var vwapSeries = [], data = null, timeframe = 5;
   var lateralOn = true, structureOn = true, profileCalc = null, lastVwap = null;
@@ -316,18 +320,48 @@ POC, VAH y VAL son una estimación, no volumen medido precio por precio. Datos c
     return out.sort(function(a, b){ return a.time - b.time; });
   }
 
+
+  var TF_LABEL = {1:"1 min",5:"5 min",15:"15 min",240:"4 horas",1440:"1 día",10080:"1 semana"};
+  var TF_BRAND = {1:"velas de 1 minuto",5:"velas de 5 minutos",15:"velas de 15 minutos",
+                  240:"velas de 4 horas",1440:"velas diarias",10080:"velas semanales"};
+
+  function regroupWeekly(daily){
+    var out = [];
+    daily.forEach(function(c){
+      var d = new Date(c.time * 1000);
+      var dow = (d.getUTCDay() + 6) % 7;               // lunes = 0
+      var monday = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() - dow) / 1000;
+      var g = out[out.length - 1];
+      if (g && g.time === monday){
+        g.high = Math.max(g.high, c.high); g.low = Math.min(g.low, c.low);
+        g.close = c.close; g.volume += c.volume;
+      } else {
+        out.push({ time: monday, open: c.open, high: c.high, low: c.low,
+                   close: c.close, volume: c.volume });
+      }
+    });
+    return out;
+  }
+
+  function candlesFor(minutes){
+    if (minutes <= 15) return regroup(data.candles, minutes);
+    if (minutes === 240) return regroup(data.hourly || data.candles, 240);
+    if (minutes === 1440) return (data.daily || []).slice();
+    return regroupWeekly(data.daily || []);
+  }
+
   function applyTimeframe(minutes){
     timeframe = minutes;
-    [1, 5, 15].forEach(function(m){
+    [1, 5, 15, 240, 1440, 10080].forEach(function(m){
       var b = $("tf-" + m), on = m === minutes;
       b.classList.toggle("on", on);
       b.setAttribute("aria-pressed", on ? "true" : "false");
     });
-    $("tf-badge").textContent = minutes + " min";
-    $("brand-tf").textContent = "Nasdaq · futuro NQ · velas de " + minutes + " minutos";
+    $("tf-badge").textContent = TF_LABEL[minutes];
+    $("brand-tf").textContent = "Nasdaq · futuro NQ · " + TF_BRAND[minutes];
     if (!data || !candleSeries) return;
 
-    var shown = regroup(data.candles, minutes);
+    var shown = candlesFor(minutes);
     candleSeries.setData(shown.map(function(c){
       return { time: c.time, open: c.open, high: c.high, low: c.low, close: c.close };
     }));
@@ -336,7 +370,7 @@ POC, VAH y VAL son una estimación, no volumen medido precio por precio. Datos c
                color: c.close >= c.open ? "rgba(46,189,133,.45)" : "rgba(246,70,93,.45)" };
     }));
 
-    var vw = computeVwap(sessionCandles(data), minutes);
+    var vw = minutes <= 15 ? computeVwap(sessionCandles(data), minutes) : [];
     lastVwap = vw.length ? vw[vw.length - 1].vwap : null;
     var fields = [
       function(x){ return x.vwap; },
@@ -351,10 +385,11 @@ POC, VAH y VAL son una estimación, no volumen medido precio por precio. Datos c
       }));
     });
 
-    candleSeries.setMarkers(structureOn ? snappedMarkers(minutes) : []);
-    if (minutes === 1 && shown.length > 180){
+    candleSeries.setMarkers(structureOn && minutes <= 15 ? snappedMarkers(minutes) : []);
+    var keep = {1:180, 5:300, 15:220, 240:140, 1440:200}[minutes];
+    if (keep && shown.length > keep){
       chart.timeScale().setVisibleLogicalRange(
-        { from: shown.length - 180, to: shown.length + 2 });
+        { from: shown.length - keep, to: shown.length + 2 });
     } else {
       chart.timeScale().fitContent();
     }
@@ -399,8 +434,10 @@ POC, VAH y VAL son una estimación, no volumen medido precio por precio. Datos c
       timeScale: { borderColor: "rgba(255,255,255,.10)", timeVisible: true,
                    secondsVisible: false,
                    tickMarkFormatter: function(ts){
-                     return new Intl.DateTimeFormat("es-CO",{timeZone:"America/Bogota",
-                       hour:"2-digit",minute:"2-digit",hour12:false})
+                     var opts = timeframe >= 1440
+                       ? {timeZone:"America/Bogota",day:"2-digit",month:"short",year:"2-digit"}
+                       : {timeZone:"America/Bogota",hour:"2-digit",minute:"2-digit",hour12:false};
+                     return new Intl.DateTimeFormat("es-CO",opts)
                        .format(new Date(ts*1000));
                    } },
       crosshair: { mode: LightweightCharts.CrosshairMode.Normal },
@@ -450,6 +487,11 @@ POC, VAH y VAL son una estimación, no volumen medido precio por precio. Datos c
       priceLine(candleSeries, d.profile.val, "#7aa2ff", "VAL ant.", "profile", true);
     }
 
+    (d.nodes || []).forEach(function(n){
+      priceLine(candleSeries, n.price, "rgba(245,181,68,.75)",
+                "Nodo " + n.strength.toFixed(1) + "%", "nodes", true);
+    });
+
     var swings = (d.structure && d.structure.swings) || [];
     markers = swings.map(function(s){
       return s.kind === "maximo"
@@ -478,7 +520,11 @@ POC, VAH y VAL son una estimación, no volumen medido precio por precio. Datos c
       levelCard("Mínimo anterior", d.previous_day.low, "#ff6a2b") +
       levelCard("POC anterior est.", d.profile && d.profile.poc, "#c792ff") +
       levelCard("VAH anterior est.", d.profile && d.profile.vah, "#7aa2ff") +
-      levelCard("VAL anterior est.", d.profile && d.profile.val, "#7aa2ff");
+      levelCard("VAL anterior est.", d.profile && d.profile.val, "#7aa2ff") +
+      (d.nodes || []).slice().sort(function(a,b){ return b.strength - a.strength; })
+        .slice(0, 3).map(function(n){
+          return levelCard("Nodo hist. " + n.strength.toFixed(1) + "%", n.price, "#f5b544");
+        }).join("");
 
     $("structure-text").innerHTML = "<b>" +
       ((d.structure && d.structure.text) || "Estructura: sin datos.") + "</b>" +
@@ -510,9 +556,15 @@ POC, VAH y VAL son una estimación, no volumen medido precio por precio. Datos c
   });
   wireToggle("btn-structure", function(on){
     structureOn = on;
-    if (candleSeries) candleSeries.setMarkers(on ? snappedMarkers(timeframe) : []);
+    if (candleSeries) candleSeries.setMarkers(
+      on && timeframe <= 15 ? snappedMarkers(timeframe) : []);
   });
-  [1, 5, 15].forEach(function(m){
+  wireToggle("btn-nodes", function(on){
+    groups.nodes.forEach(function(line){
+      line.applyOptions({ lineVisible: on, axisLabelVisible: on });
+    });
+  });
+  [1, 5, 15, 240, 1440, 10080].forEach(function(m){
     $("tf-" + m).addEventListener("click", function(){ applyTimeframe(m); });
   });
 
