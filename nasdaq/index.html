@@ -1,0 +1,293 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Nasdaq ADR — Futuro NQ en vivo</title>
+<meta name="description" content="Gráfico del futuro del Nasdaq (NQ) con niveles del día anterior, perfil de volumen estimado y estructura. Solo visualización.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/lightweight-charts@4.2.0/dist/lightweight-charts.standalone.production.js"></script>
+<style>
+  :root{
+    --bg:#07080b; --card:#101218; --card2:#141722; --line:rgba(255,255,255,.08);
+    --text:#f2f3f7; --muted:#9aa1b1; --accent:#ff6a2b; --accent2:#ffb487;
+    --green:#2ebd85; --red:#f6465d; --amber:#f5b544;
+    --shadow:0 24px 60px rgba(0,0,0,.55),0 4px 18px rgba(0,0,0,.45);
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html{-webkit-text-size-adjust:100%}
+  body{
+    font-family:"Geist",system-ui,-apple-system,sans-serif;color:var(--text);
+    background:
+      radial-gradient(720px 420px at 85% -10%,rgba(255,106,43,.16),transparent 60%),
+      radial-gradient(640px 480px at -15% 30%,rgba(64,90,255,.12),transparent 60%),
+      radial-gradient(900px 600px at 50% 115%,rgba(255,106,43,.07),transparent 60%),
+      var(--bg);
+    min-height:100dvh;padding:18px 14px 28px;
+  }
+  .wrap{max-width:1080px;margin:0 auto;display:flex;flex-direction:column;gap:14px}
+  .brand{display:flex;align-items:center;gap:10px;padding:2px 4px}
+  .brand .dot{width:10px;height:10px;border-radius:50%;background:var(--accent);
+    box-shadow:0 0 0 5px rgba(255,106,43,.16),0 0 18px rgba(255,106,43,.75)}
+  .brand b{letter-spacing:.14em;font-size:13px;font-weight:700}
+  .brand span{color:var(--muted);font-size:13px}
+  .card{
+    background:linear-gradient(165deg,var(--card2),var(--card) 55%);
+    border:1px solid var(--line);border-radius:20px;box-shadow:var(--shadow);
+    padding:18px;position:relative;overflow:hidden;
+  }
+  .card::before{content:"";position:absolute;inset:0 0 auto 0;height:1px;
+    background:linear-gradient(90deg,transparent,rgba(255,255,255,.22),transparent)}
+  .head{display:flex;flex-wrap:wrap;align-items:flex-end;gap:8px 18px}
+  .sym{font-size:13px;letter-spacing:.16em;color:var(--accent2);font-weight:600}
+  .price{font-family:"Geist Mono",monospace;font-size:clamp(40px,11vw,58px);
+    font-weight:600;line-height:1.02;letter-spacing:-.02em}
+  .chg{font-family:"Geist Mono",monospace;font-size:16px;font-weight:600;
+    padding:6px 12px;border-radius:999px;border:1px solid var(--line)}
+  .chg.up{color:var(--green);background:rgba(46,189,133,.10)}
+  .chg.down{color:var(--red);background:rgba(246,70,93,.10)}
+  .times{margin-left:auto;text-align:right;color:var(--muted);font-size:12.5px;line-height:1.55}
+  .times b{color:var(--text);font-family:"Geist Mono",monospace;font-weight:500}
+  .alert{display:none;border-radius:14px;padding:12px 14px;font-size:14px;line-height:1.5;
+    border:1px solid;box-shadow:var(--shadow)}
+  .alert.show{display:block}
+  .alert.amber{background:rgba(245,181,68,.10);border-color:rgba(245,181,68,.45);color:#ffd98a}
+  .alert.red{background:rgba(246,70,93,.10);border-color:rgba(246,70,93,.5);color:#ffb3bc}
+  .toolbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+  .toolbar .lbl{color:var(--muted);font-size:12.5px;letter-spacing:.08em;margin-right:2px}
+  button.toggle{
+    font-family:inherit;font-size:14px;font-weight:600;cursor:pointer;color:var(--muted);
+    background:linear-gradient(180deg,#1a1e2b,#12141d);border:1px solid var(--line);
+    border-radius:999px;padding:10px 16px;min-height:44px;
+    box-shadow:0 6px 16px rgba(0,0,0,.4),inset 0 1px 0 rgba(255,255,255,.07);
+    transition:all .18s ease;
+  }
+  button.toggle:active{transform:translateY(1px)}
+  button.toggle.on{color:#fff;border-color:rgba(255,106,43,.65);
+    background:linear-gradient(180deg,rgba(255,106,43,.28),rgba(255,106,43,.12));
+    box-shadow:0 6px 20px rgba(255,106,43,.25),inset 0 1px 0 rgba(255,255,255,.14)}
+  #chart{width:100%;height:min(62dvh,560px);min-height:360px;border-radius:14px;overflow:hidden}
+  .levels{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+  .lvl{background:linear-gradient(165deg,#171b28,#10121a);border:1px solid var(--line);
+    border-radius:14px;padding:12px 14px;box-shadow:0 10px 26px rgba(0,0,0,.4)}
+  .lvl small{display:block;color:var(--muted);font-size:11.5px;letter-spacing:.1em;
+    text-transform:uppercase;margin-bottom:4px}
+  .lvl b{font-family:"Geist Mono",monospace;font-size:19px;font-weight:600}
+  .structure{color:var(--muted);font-size:14.5px;line-height:1.6}
+  .structure b{color:var(--text)}
+  footer{color:var(--muted);font-size:12.5px;line-height:1.65;padding:2px 6px}
+  footer .adr{color:var(--accent2);font-weight:600;letter-spacing:.1em}
+  @media (max-width:480px){ .times{margin-left:0;text-align:left} .card{padding:15px} }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="brand"><span class="dot"></span><b>ADR</b><span>Nasdaq · futuro NQ · velas de 5 minutos</span></div>
+
+  <section class="card">
+    <div class="head">
+      <div>
+        <div class="sym" id="symbol">NQ=F · FUTURO NASDAQ-100</div>
+        <div class="price" id="price">—</div>
+      </div>
+      <div class="chg" id="change">cargando…</div>
+      <div class="times">
+        Último dato<br>
+        Nueva York <b id="t-ny">—</b><br>
+        Bogotá <b id="t-bog">—</b>
+      </div>
+    </div>
+  </section>
+
+  <div class="alert amber" id="alert-stale" role="status"></div>
+  <div class="alert red" id="alert-error" role="alert"></div>
+
+  <section class="card">
+    <div class="toolbar" style="margin-bottom:12px">
+      <span class="lbl">MOSTRAR</span>
+      <button class="toggle on" id="btn-prev" aria-pressed="true">Día anterior</button>
+      <button class="toggle on" id="btn-profile" aria-pressed="true">Perfil</button>
+      <button class="toggle on" id="btn-structure" aria-pressed="true">Estructura</button>
+    </div>
+    <div id="chart"></div>
+  </section>
+
+  <div class="levels" id="levels"></div>
+
+  <section class="card"><p class="structure" id="structure-text">Estructura: cargando…</p></section>
+
+  <footer>
+    <span class="adr">ADR SOFTWARE</span><br>
+POC, VAH y VAL son una estimación, no volumen medido precio por precio. Datos con 10-15 minutos de atraso. Solo visualización: esta página no compra ni vende nada.
+  </footer>
+</div>
+
+<script>
+(function(){
+  "use strict";
+  var $ = function(id){ return document.getElementById(id); };
+  var fmt = function(n){ return n.toLocaleString("en-US",{minimumFractionDigits:2,maximumFractionDigits:2}); };
+  var groups = { prev: [], profile: [], structure: [] };
+  var markers = [], candleSeries = null;
+
+  function showError(msg){
+    var el = $("alert-error");
+    el.innerHTML = "<b>No se pudieron cargar los datos.</b> " + msg +
+      "<br>Qué revisar: que exista el archivo <b>data/market.json</b> junto a esta página, " +
+      "que el trabajo automático de actualización (GitHub Actions) esté corriendo sin errores, " +
+      "y tu conexión a internet. Recarga la página para reintentar.";
+    el.classList.add("show");
+    $("change").textContent = "sin datos";
+  }
+
+  function fmtTime(date, tz){
+    return new Intl.DateTimeFormat("es-CO",{timeZone:tz,day:"2-digit",month:"short",
+      hour:"2-digit",minute:"2-digit",hour12:true}).format(date);
+  }
+
+  function priceLine(series, price, color, title, group, dashed){
+    if (price == null || !isFinite(price)) return;
+    var line = series.createPriceLine({
+      price: price, color: color, lineWidth: 1,
+      lineStyle: dashed ? LightweightCharts.LineStyle.Dashed
+                        : LightweightCharts.LineStyle.Solid,
+      axisLabelVisible: true, title: title
+    });
+    groups[group].push(line);
+  }
+
+  function levelCard(label, value, color){
+    return '<div class="lvl"><small style="color:' + color + '">' + label +
+           '</small><b>' + (value == null ? "—" : fmt(value)) + "</b></div>";
+  }
+
+  function render(d){
+    var candles = d.candles;
+    var last = candles[candles.length - 1];
+    var prevClose = d.previous_day.close;
+    var diff = last.close - prevClose;
+    var pct = prevClose ? (diff / prevClose) * 100 : 0;
+
+    $("symbol").textContent = d.symbol + " · FUTURO NASDAQ-100";
+    $("price").textContent = fmt(last.close);
+    var chg = $("change");
+    chg.textContent = (diff >= 0 ? "▲ +" : "▼ ") + fmt(diff) +
+                      "  (" + (pct >= 0 ? "+" : "") + pct.toFixed(2) + "%)";
+    chg.classList.add(diff >= 0 ? "up" : "down");
+
+    var lastDate = new Date(last.time * 1000);
+    $("t-ny").textContent = fmtTime(lastDate, "America/New_York");
+    $("t-bog").textContent = fmtTime(lastDate, "America/Bogota");
+
+    var ageMin = (Date.now() - new Date(d.updated_at).getTime()) / 60000;
+    if (ageMin > 30){
+      var st = $("alert-stale");
+      st.innerHTML = "<b>Ojo: el dato puede estar viejo</b> (se actualizó hace " +
+        Math.round(ageMin) + " minutos). Si el mercado está cerrado, es normal: " +
+        "el precio queda quieto hasta la próxima apertura.";
+      st.classList.add("show");
+    }
+
+    var chart = LightweightCharts.createChart($("chart"), {
+      autoSize: true,
+      layout: { background: { type: "solid", color: "transparent" },
+                textColor: "#9aa1b1", fontFamily: "'Geist Mono', monospace", fontSize: 11 },
+      grid: { vertLines: { color: "rgba(255,255,255,.045)" },
+              horzLines: { color: "rgba(255,255,255,.045)" } },
+      rightPriceScale: { borderColor: "rgba(255,255,255,.10)" },
+      timeScale: { borderColor: "rgba(255,255,255,.10)", timeVisible: true,
+                   secondsVisible: false },
+      crosshair: { mode: LightweightCharts.CrosshairMode.Normal }
+    });
+
+    candleSeries = chart.addCandlestickSeries({
+      upColor: "#2ebd85", downColor: "#f6465d",
+      wickUpColor: "#2ebd85", wickDownColor: "#f6465d",
+      borderVisible: false
+    });
+    candleSeries.setData(candles.map(function(c){
+      return { time: c.time, open: c.open, high: c.high, low: c.low, close: c.close };
+    }));
+
+    var volSeries = chart.addHistogramSeries({
+      priceFormat: { type: "volume" }, priceScaleId: "",
+      lastValueVisible: false, priceLineVisible: false
+    });
+    volSeries.priceScale().applyOptions({ scaleMargins: { top: 0.82, bottom: 0 },
+                                          visible: false });
+    volSeries.setData(candles.map(function(c){
+      return { time: c.time, value: c.volume,
+               color: c.close >= c.open ? "rgba(46,189,133,.45)" : "rgba(246,70,93,.45)" };
+    }));
+
+    priceLine(candleSeries, d.previous_day.close, "#ffb487", "Cierre ant.", "prev", false);
+    priceLine(candleSeries, d.previous_day.high,  "#ff6a2b", "Máx. ant.",   "prev", true);
+    priceLine(candleSeries, d.previous_day.low,   "#ff6a2b", "Mín. ant.",   "prev", true);
+    if (d.profile){
+      priceLine(candleSeries, d.profile.poc, "#c792ff", "POC", "profile", false);
+      priceLine(candleSeries, d.profile.vah, "#7aa2ff", "VAH", "profile", true);
+      priceLine(candleSeries, d.profile.val, "#7aa2ff", "VAL", "profile", true);
+    }
+
+    var swings = (d.structure && d.structure.swings) || [];
+    markers = swings.map(function(s){
+      return s.kind === "maximo"
+        ? { time: s.time, position: "aboveBar", color: "#f6465d", shape: "arrowDown",
+            text: fmt(s.price) }
+        : { time: s.time, position: "belowBar", color: "#2ebd85", shape: "arrowUp",
+            text: fmt(s.price) };
+    });
+    candleSeries.setMarkers(markers);
+    chart.timeScale().fitContent();
+
+    $("levels").innerHTML =
+      levelCard("Cierre anterior", d.previous_day.close, "#ffb487") +
+      levelCard("Máximo anterior", d.previous_day.high, "#ff6a2b") +
+      levelCard("Mínimo anterior", d.previous_day.low, "#ff6a2b") +
+      levelCard("POC estimado", d.profile && d.profile.poc, "#c792ff") +
+      levelCard("VAH estimado", d.profile && d.profile.vah, "#7aa2ff") +
+      levelCard("VAL estimado", d.profile && d.profile.val, "#7aa2ff");
+
+    $("structure-text").innerHTML = "<b>" +
+      ((d.structure && d.structure.text) || "Estructura: sin datos.") + "</b>" +
+      " Las flechas marcan los últimos giros (máximos y mínimos locales) de la sesión.";
+  }
+
+  function wireToggle(btnId, group){
+    var btn = $(btnId);
+    btn.addEventListener("click", function(){
+      var on = btn.classList.toggle("on");
+      btn.setAttribute("aria-pressed", on ? "true" : "false");
+      if (group === "structure"){
+        if (candleSeries) candleSeries.setMarkers(on ? markers : []);
+      } else {
+        groups[group].forEach(function(line){
+          line.applyOptions({ lineVisible: on, axisLabelVisible: on });
+        });
+      }
+    });
+  }
+  wireToggle("btn-prev", "prev");
+  wireToggle("btn-profile", "profile");
+  wireToggle("btn-structure", "structure");
+
+  if (typeof LightweightCharts === "undefined"){
+    showError("No cargó la librería de gráficos (Lightweight Charts desde el CDN).");
+    return;
+  }
+  fetch("data/market.json", { cache: "no-store" })
+    .then(function(r){
+      if (!r.ok) throw new Error("HTTP " + r.status);
+      return r.json();
+    })
+    .then(function(d){
+      if (!d.candles || !d.candles.length) throw new Error("JSON sin velas");
+      render(d);
+    })
+    .catch(function(e){ showError("Detalle: " + e.message + "."); });
+})();
+</script>
+</body>
+</html>
