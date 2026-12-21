@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Baja velas de 5 minutos del futuro del Nasdaq (NQ=F) de la API pública de
+"""Baja velas de 1 minuto del futuro del Nasdaq (NQ=F) de la API pública de
 Yahoo Finance y escribe data/market.json para la página estática.
 
 Solo librería estándar de Python. Sin claves ni cuentas.
@@ -27,7 +27,7 @@ from zoneinfo import ZoneInfo
 
 SYMBOL = "NQ=F"
 URL = ("https://query1.finance.yahoo.com/v8/finance/chart/NQ%3DF"
-       "?interval=5m&range=5d&includePrePost=true")
+       "?interval=1m&range=5d&includePrePost=true")
 NY = ZoneInfo("America/New_York")
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                    "..", "data", "market.json")
@@ -132,6 +132,25 @@ def structure(candles):
     return {"text": text, "swings": swings}
 
 
+def regroup(candles, minutes):
+    """Reagrupa velas de 1 minuto a la temporalidad pedida (para estructura)."""
+    step = minutes * 60
+    out = []
+    for c in candles:
+        bucket = c["time"] - (c["time"] % step)
+        if out and out[-1]["time"] == bucket:
+            g = out[-1]
+            g["high"] = max(g["high"], c["high"])
+            g["low"] = min(g["low"], c["low"])
+            g["close"] = c["close"]
+            g["volume"] += c["volume"]
+        else:
+            out.append({"time": bucket, "open": c["open"], "high": c["high"],
+                        "low": c["low"], "close": c["close"],
+                        "volume": c["volume"]})
+    return out
+
+
 def main():
     candles = fetch_candles()
     by_session = {}
@@ -140,7 +159,7 @@ def main():
     dates = sorted(by_session)
     current = by_session[dates[-1]]
     previous = by_session[dates[-2]] if len(dates) > 1 else current
-    shown = current if len(current) >= 80 else previous + current
+    shown = current if len(current) >= 400 else previous + current
 
     data = {
         "updated_at": datetime.now(timezone.utc).isoformat(),
@@ -152,7 +171,9 @@ def main():
             "low": min(c["low"] for c in previous),
         },
         "profile": volume_profile(previous),
-        "structure": structure(shown),
+        "structure": structure(regroup(shown, 5)),
+        "session_start": current[0]["time"],
+        "base_interval_minutes": 1,
     }
     os.makedirs(os.path.dirname(OUT), exist_ok=True)
     tmp = OUT + ".tmp"

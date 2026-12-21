@@ -58,9 +58,9 @@
   .toolbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
   .toolbar .lbl{color:var(--muted);font-size:12.5px;letter-spacing:.08em;margin-right:2px}
   button.toggle{
-    font-family:inherit;font-size:14px;font-weight:600;cursor:pointer;color:var(--muted);
+    font-family:inherit;font-size:13.5px;font-weight:600;cursor:pointer;color:var(--muted);
     background:linear-gradient(180deg,#1a1e2b,#12141d);border:1px solid var(--line);
-    border-radius:999px;padding:10px 16px;min-height:44px;
+    border-radius:999px;padding:8px 13px;min-height:40px;
     box-shadow:0 6px 16px rgba(0,0,0,.4),inset 0 1px 0 rgba(255,255,255,.07);
     transition:all .18s ease;
   }
@@ -68,7 +68,16 @@
   button.toggle.on{color:#fff;border-color:rgba(255,106,43,.65);
     background:linear-gradient(180deg,rgba(255,106,43,.28),rgba(255,106,43,.12));
     box-shadow:0 6px 20px rgba(255,106,43,.25),inset 0 1px 0 rgba(255,255,255,.14)}
-  #chart{width:100%;height:min(62dvh,560px);min-height:360px;border-radius:14px;overflow:hidden}
+  #chart-wrap{position:relative;border-radius:14px;overflow:hidden}
+  #chart{width:100%;height:min(62dvh,560px);min-height:360px}
+  #tf-badge{position:absolute;top:10px;left:10px;z-index:5;pointer-events:none;
+    font-family:"Geist Mono",monospace;font-size:13px;font-weight:600;color:#fff;
+    background:rgba(16,18,24,.72);border:1px solid rgba(255,106,43,.55);
+    border-radius:999px;padding:5px 12px;backdrop-filter:blur(6px);
+    box-shadow:0 6px 18px rgba(0,0,0,.45)}
+  #profile-canvas{position:absolute;inset:0;z-index:4;pointer-events:none}
+  .toolbar + .toolbar{margin-top:8px}
+  button.toggle.tf{padding:10px 14px}
   .levels{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
   .lvl{background:linear-gradient(165deg,#171b28,#10121a);border:1px solid var(--line);
     border-radius:14px;padding:12px 14px;box-shadow:0 10px 26px rgba(0,0,0,.4)}
@@ -84,7 +93,7 @@
 </head>
 <body>
 <div class="wrap">
-  <div class="brand"><span class="dot"></span><b>ADR</b><span>Nasdaq · futuro NQ · velas de 5 minutos</span></div>
+  <div class="brand"><span class="dot"></span><b>ADR</b><span id="brand-tf">Nasdaq · futuro NQ · velas de 5 minutos</span></div>
 
   <section class="card">
     <div class="head">
@@ -105,13 +114,25 @@
   <div class="alert red" id="alert-error" role="alert"></div>
 
   <section class="card">
+    <div class="toolbar">
+      <span class="lbl">TEMPORALIDAD</span>
+      <button class="toggle tf" id="tf-1" aria-pressed="false">1 min</button>
+      <button class="toggle tf on" id="tf-5" aria-pressed="true">5 min</button>
+      <button class="toggle tf" id="tf-15" aria-pressed="false">15 min</button>
+    </div>
     <div class="toolbar" style="margin-bottom:12px">
       <span class="lbl">MOSTRAR</span>
       <button class="toggle on" id="btn-prev" aria-pressed="true">Día anterior</button>
       <button class="toggle on" id="btn-profile" aria-pressed="true">Perfil</button>
+      <button class="toggle on" id="btn-lateral" aria-pressed="true">Perfil lateral</button>
+      <button class="toggle on" id="btn-vwap" aria-pressed="true">VWAP</button>
       <button class="toggle on" id="btn-structure" aria-pressed="true">Estructura</button>
     </div>
-    <div id="chart"></div>
+    <div id="chart-wrap">
+      <div id="chart"></div>
+      <canvas id="profile-canvas"></canvas>
+      <div id="tf-badge">5 min</div>
+    </div>
   </section>
 
   <div class="levels" id="levels"></div>
@@ -120,7 +141,7 @@
 
   <footer>
     <span class="adr">ADR SOFTWARE</span><br>
-POC, VAH y VAL son una estimación, no volumen medido precio por precio. Datos con 10-15 minutos de atraso. Solo visualización: esta página no compra ni vende nada.
+POC, VAH y VAL son una estimación, no volumen medido precio por precio. Datos con 10-15 minutos de atraso. Solo visualización: esta página no compra ni vende nada.<br>El perfil lateral y el VWAP se calculan con las velas de 1 minuto de la sesión actual, repartiendo el volumen de cada vela en su rango: estimación cercana, no el tick de NinjaTrader.
   </footer>
 </div>
 
@@ -129,8 +150,10 @@ POC, VAH y VAL son una estimación, no volumen medido precio por precio. Datos c
   "use strict";
   var $ = function(id){ return document.getElementById(id); };
   var fmt = function(n){ return n.toLocaleString("en-US",{minimumFractionDigits:2,maximumFractionDigits:2}); };
-  var groups = { prev: [], profile: [], structure: [] };
-  var markers = [], candleSeries = null;
+  var groups = { prev: [], profile: [] };
+  var markers = [], candleSeries = null, volSeries = null, chart = null;
+  var vwapSeries = [], data = null, timeframe = 5;
+  var lateralOn = true, structureOn = true, profileCalc = null, lastVwap = null;
 
   function showError(msg){
     var el = $("alert-error");
@@ -163,7 +186,183 @@ POC, VAH y VAL son una estimación, no volumen medido precio por precio. Datos c
            '</small><b>' + (value == null ? "—" : fmt(value)) + "</b></div>";
   }
 
+  function regroup(candles, minutes){
+    var step = minutes * 60, out = [];
+    candles.forEach(function(c){
+      var bucket = c.time - (c.time % step);
+      var g = out[out.length - 1];
+      if (g && g.time === bucket){
+        g.high = Math.max(g.high, c.high);
+        g.low = Math.min(g.low, c.low);
+        g.close = c.close;
+        g.volume += c.volume;
+      } else {
+        out.push({ time: bucket, open: c.open, high: c.high, low: c.low,
+                   close: c.close, volume: c.volume });
+      }
+    });
+    return out;
+  }
+
+  function sessionCandles(d){
+    if (!d.session_start) return d.candles;
+    var s = d.candles.filter(function(c){ return c.time >= d.session_start; });
+    return s.length ? s : d.candles;
+  }
+
+  // VWAP de sesión ponderado por volumen (precio típico x volumen),
+  // con bandas de desviación estándar ponderada. Se calcula sobre las
+  // velas de 1 minuto y se muestrea al cierre de cada vela visible.
+  function computeVwap(session, minutes){
+    var step = minutes * 60, byBucket = {}, order = [];
+    var sv = 0, svp = 0, svp2 = 0;
+    session.forEach(function(c){
+      var tp = (c.high + c.low + c.close) / 3;
+      var v = c.volume || 0;
+      sv += v; svp += v * tp; svp2 += v * tp * tp;
+      if (sv <= 0) return;
+      var vwap = svp / sv;
+      var variance = Math.max(svp2 / sv - vwap * vwap, 0);
+      var bucket = c.time - (c.time % step);
+      if (!byBucket[bucket]) order.push(bucket);
+      byBucket[bucket] = { time: bucket, vwap: vwap, sd: Math.sqrt(variance) };
+    });
+    return order.map(function(b){ return byBucket[b]; });
+  }
+
+  // Perfil lateral de la sesión actual: reparte el volumen de cada vela
+  // de 1 minuto dentro de su rango, en bandas de precio.
+  function computeProfile(session){
+    var lo = Infinity, hi = -Infinity;
+    session.forEach(function(c){
+      lo = Math.min(lo, c.low); hi = Math.max(hi, c.high);
+    });
+    if (!isFinite(lo) || hi <= lo) return null;
+    var span = hi - lo, n = 48, band = span / n, vol = new Array(n).fill(0);
+    session.forEach(function(c){
+      var rng = Math.max(c.high - c.low, 0.25);
+      var first = Math.max(0, Math.floor((c.low - lo) / band));
+      var last = Math.min(n - 1, Math.floor((c.high - lo) / band));
+      for (var b = first; b <= last; b++){
+        var overlap = Math.min(c.high, lo + (b + 1) * band) -
+                      Math.max(c.low, lo + b * band);
+        if (overlap > 0) vol[b] += (c.volume || 0) * overlap / rng;
+      }
+    });
+    var total = vol.reduce(function(a, b){ return a + b; }, 0);
+    if (total <= 0) return null;
+    var poc = 0;
+    vol.forEach(function(v, i){ if (v > vol[poc]) poc = i; });
+    var up = poc, down = poc, acc = vol[poc];
+    while (acc < 0.70 * total && (up < n - 1 || down > 0)){
+      var nu = up < n - 1 ? vol[up + 1] : -1;
+      var nd = down > 0 ? vol[down - 1] : -1;
+      if (nu >= nd){ up++; acc += vol[up]; } else { down--; acc += vol[down]; }
+    }
+    return { lo: lo, band: band, vol: vol, poc: poc, vah: up, val: down,
+             max: vol[poc] };
+  }
+
+  function drawProfile(){
+    var canvas = $("profile-canvas"), wrap = $("chart-wrap");
+    if (!canvas || !wrap || !chart || !candleSeries) return;
+    var w = wrap.clientWidth, h = wrap.clientHeight, dpr = window.devicePixelRatio || 1;
+    if (canvas.width !== w * dpr || canvas.height !== h * dpr){
+      canvas.width = w * dpr; canvas.height = h * dpr;
+      canvas.style.width = w + "px"; canvas.style.height = h + "px";
+    }
+    var ctx = canvas.getContext("2d");
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+    if (!lateralOn || !profileCalc) return;
+    var scaleW = 64;
+    try { scaleW = chart.priceScale("right").width() || 64; } catch (e) {}
+    var xRight = w - scaleW - 4;
+    var maxBarW = Math.min(96, w * 0.27);
+    var p = profileCalc;
+    ctx.font = "600 9px 'Geist Mono', monospace";
+    ctx.textBaseline = "middle";
+    p.vol.forEach(function(v, i){
+      if (v <= 0) return;
+      var priceLo = p.lo + i * p.band, priceHi = priceLo + p.band;
+      var yTop = candleSeries.priceToCoordinate(priceHi);
+      var yBot = candleSeries.priceToCoordinate(priceLo);
+      if (yTop == null || yBot == null) return;
+      var bh = Math.max(1, yBot - yTop - 0.5);
+      var bw = Math.max(1, (v / p.max) * maxBarW);
+      ctx.fillStyle = i === p.poc ? "rgba(199,146,255,.95)"
+        : (i >= p.val && i <= p.vah) ? "rgba(122,162,255,.68)"
+        : "rgba(154,161,177,.38)";
+      ctx.fillRect(xRight - bw, yTop, bw, bh);
+      var tag = i === p.poc ? "POC" : i === p.vah ? "VAH" : i === p.val ? "VAL" : null;
+      if (tag && yTop > 6 && yBot < h - 6){
+        ctx.fillStyle = i === p.poc ? "#e3c8ff" : "#b9ccff";
+        ctx.textAlign = "right";
+        ctx.fillText(tag, xRight - bw - 4, (yTop + yBot) / 2);
+      }
+    });
+  }
+
+  function snappedMarkers(minutes){
+    var step = minutes * 60, seen = {}, out = [];
+    markers.forEach(function(m){
+      var t = m.time - (m.time % step);
+      var key = t + m.shape;
+      if (seen[key]) return;
+      seen[key] = true;
+      out.push({ time: t, position: m.position, color: m.color,
+                 shape: m.shape, text: m.text });
+    });
+    return out.sort(function(a, b){ return a.time - b.time; });
+  }
+
+  function applyTimeframe(minutes){
+    timeframe = minutes;
+    [1, 5, 15].forEach(function(m){
+      var b = $("tf-" + m), on = m === minutes;
+      b.classList.toggle("on", on);
+      b.setAttribute("aria-pressed", on ? "true" : "false");
+    });
+    $("tf-badge").textContent = minutes + " min";
+    $("brand-tf").textContent = "Nasdaq · futuro NQ · velas de " + minutes + " minutos";
+    if (!data || !candleSeries) return;
+
+    var shown = regroup(data.candles, minutes);
+    candleSeries.setData(shown.map(function(c){
+      return { time: c.time, open: c.open, high: c.high, low: c.low, close: c.close };
+    }));
+    volSeries.setData(shown.map(function(c){
+      return { time: c.time, value: c.volume,
+               color: c.close >= c.open ? "rgba(46,189,133,.45)" : "rgba(246,70,93,.45)" };
+    }));
+
+    var vw = computeVwap(sessionCandles(data), minutes);
+    lastVwap = vw.length ? vw[vw.length - 1].vwap : null;
+    var fields = [
+      function(x){ return x.vwap; },
+      function(x){ return x.vwap + x.sd; },
+      function(x){ return x.vwap - x.sd; },
+      function(x){ return x.vwap + 2 * x.sd; },
+      function(x){ return x.vwap - 2 * x.sd; }
+    ];
+    vwapSeries.forEach(function(series, i){
+      series.setData(vw.map(function(x){
+        return { time: x.time, value: fields[i](x) };
+      }));
+    });
+
+    candleSeries.setMarkers(structureOn ? snappedMarkers(minutes) : []);
+    if (minutes === 1 && shown.length > 180){
+      chart.timeScale().setVisibleLogicalRange(
+        { from: shown.length - 180, to: shown.length + 2 });
+    } else {
+      chart.timeScale().fitContent();
+    }
+    requestAnimationFrame(drawProfile);
+  }
+
   function render(d){
+    data = d;
     var candles = d.candles;
     var last = candles[candles.length - 1];
     var prevClose = d.previous_day.close;
@@ -190,7 +389,7 @@ POC, VAH y VAL son una estimación, no volumen medido precio por precio. Datos c
       st.classList.add("show");
     }
 
-    var chart = LightweightCharts.createChart($("chart"), {
+    chart = LightweightCharts.createChart($("chart"), {
       autoSize: true,
       layout: { background: { type: "solid", color: "transparent" },
                 textColor: "#9aa1b1", fontFamily: "'Geist Mono', monospace", fontSize: 11 },
@@ -198,8 +397,17 @@ POC, VAH y VAL son una estimación, no volumen medido precio por precio. Datos c
               horzLines: { color: "rgba(255,255,255,.045)" } },
       rightPriceScale: { borderColor: "rgba(255,255,255,.10)" },
       timeScale: { borderColor: "rgba(255,255,255,.10)", timeVisible: true,
-                   secondsVisible: false },
-      crosshair: { mode: LightweightCharts.CrosshairMode.Normal }
+                   secondsVisible: false,
+                   tickMarkFormatter: function(ts){
+                     return new Intl.DateTimeFormat("es-CO",{timeZone:"America/Bogota",
+                       hour:"2-digit",minute:"2-digit",hour12:false})
+                       .format(new Date(ts*1000));
+                   } },
+      crosshair: { mode: LightweightCharts.CrosshairMode.Normal },
+      localization: { locale: "es-CO", timeFormatter: function(ts){
+        return new Intl.DateTimeFormat("es-CO",{timeZone:"America/Bogota",
+          hour:"2-digit",minute:"2-digit",hour12:false}).format(new Date(ts*1000));
+      } }
     });
 
     candleSeries = chart.addCandlestickSeries({
@@ -207,28 +415,39 @@ POC, VAH y VAL son una estimación, no volumen medido precio por precio. Datos c
       wickUpColor: "#2ebd85", wickDownColor: "#f6465d",
       borderVisible: false
     });
-    candleSeries.setData(candles.map(function(c){
-      return { time: c.time, open: c.open, high: c.high, low: c.low, close: c.close };
-    }));
 
-    var volSeries = chart.addHistogramSeries({
+    volSeries = chart.addHistogramSeries({
       priceFormat: { type: "volume" }, priceScaleId: "",
       lastValueVisible: false, priceLineVisible: false
     });
     volSeries.priceScale().applyOptions({ scaleMargins: { top: 0.82, bottom: 0 },
                                           visible: false });
-    volSeries.setData(candles.map(function(c){
-      return { time: c.time, value: c.volume,
-               color: c.close >= c.open ? "rgba(46,189,133,.45)" : "rgba(246,70,93,.45)" };
-    }));
+
+    var vwapStyles = [
+      { color: "#22d3ee", lineWidth: 2, title: "VWAP" },
+      { color: "rgba(34,211,238,.45)", lineWidth: 1,
+        lineStyle: LightweightCharts.LineStyle.Dashed },
+      { color: "rgba(34,211,238,.45)", lineWidth: 1,
+        lineStyle: LightweightCharts.LineStyle.Dashed },
+      { color: "rgba(199,146,255,.40)", lineWidth: 1,
+        lineStyle: LightweightCharts.LineStyle.Dashed },
+      { color: "rgba(255,150,130,.40)", lineWidth: 1,
+        lineStyle: LightweightCharts.LineStyle.Dashed }
+    ];
+    vwapSeries = vwapStyles.map(function(st, i){
+      return chart.addLineSeries(Object.assign({
+        priceLineVisible: false, lastValueVisible: i === 0,
+        crosshairMarkerVisible: false
+      }, st));
+    });
 
     priceLine(candleSeries, d.previous_day.close, "#ffb487", "Cierre ant.", "prev", false);
     priceLine(candleSeries, d.previous_day.high,  "#ff6a2b", "Máx. ant.",   "prev", true);
     priceLine(candleSeries, d.previous_day.low,   "#ff6a2b", "Mín. ant.",   "prev", true);
     if (d.profile){
-      priceLine(candleSeries, d.profile.poc, "#c792ff", "POC", "profile", false);
-      priceLine(candleSeries, d.profile.vah, "#7aa2ff", "VAH", "profile", true);
-      priceLine(candleSeries, d.profile.val, "#7aa2ff", "VAL", "profile", true);
+      priceLine(candleSeries, d.profile.poc, "#c792ff", "POC ant.", "profile", false);
+      priceLine(candleSeries, d.profile.vah, "#7aa2ff", "VAH ant.", "profile", true);
+      priceLine(candleSeries, d.profile.val, "#7aa2ff", "VAL ant.", "profile", true);
     }
 
     var swings = (d.structure && d.structure.swings) || [];
@@ -239,39 +458,63 @@ POC, VAH y VAL son una estimación, no volumen medido precio por precio. Datos c
         : { time: s.time, position: "belowBar", color: "#2ebd85", shape: "arrowUp",
             text: fmt(s.price) };
     });
-    candleSeries.setMarkers(markers);
-    chart.timeScale().fitContent();
+
+    profileCalc = computeProfile(sessionCandles(d));
+    applyTimeframe(5);
+
+    chart.timeScale().subscribeVisibleLogicalRangeChange(function(){
+      requestAnimationFrame(drawProfile);
+    });
+    chart.subscribeCrosshairMove(function(){ drawProfile(); });
+    if (window.ResizeObserver){
+      new ResizeObserver(function(){ drawProfile(); }).observe($("chart-wrap"));
+    }
+    window.addEventListener("resize", drawProfile);
 
     $("levels").innerHTML =
+      levelCard("VWAP sesión", lastVwap, "#22d3ee") +
       levelCard("Cierre anterior", d.previous_day.close, "#ffb487") +
       levelCard("Máximo anterior", d.previous_day.high, "#ff6a2b") +
       levelCard("Mínimo anterior", d.previous_day.low, "#ff6a2b") +
-      levelCard("POC estimado", d.profile && d.profile.poc, "#c792ff") +
-      levelCard("VAH estimado", d.profile && d.profile.vah, "#7aa2ff") +
-      levelCard("VAL estimado", d.profile && d.profile.val, "#7aa2ff");
+      levelCard("POC anterior est.", d.profile && d.profile.poc, "#c792ff") +
+      levelCard("VAH anterior est.", d.profile && d.profile.vah, "#7aa2ff") +
+      levelCard("VAL anterior est.", d.profile && d.profile.val, "#7aa2ff");
 
     $("structure-text").innerHTML = "<b>" +
       ((d.structure && d.structure.text) || "Estructura: sin datos.") + "</b>" +
-      " Las flechas marcan los últimos giros (máximos y mínimos locales) de la sesión.";
+      " Las flechas marcan los últimos giros (máximos y mínimos locales) de la sesión." +
+      " El perfil lateral y el VWAP turquesa son de la sesión actual.";
   }
 
-  function wireToggle(btnId, group){
+  function wireToggle(btnId, onChange){
     var btn = $(btnId);
     btn.addEventListener("click", function(){
       var on = btn.classList.toggle("on");
       btn.setAttribute("aria-pressed", on ? "true" : "false");
-      if (group === "structure"){
-        if (candleSeries) candleSeries.setMarkers(on ? markers : []);
-      } else {
-        groups[group].forEach(function(line){
-          line.applyOptions({ lineVisible: on, axisLabelVisible: on });
-        });
-      }
+      onChange(on);
     });
   }
-  wireToggle("btn-prev", "prev");
-  wireToggle("btn-profile", "profile");
-  wireToggle("btn-structure", "structure");
+  wireToggle("btn-prev", function(on){
+    groups.prev.forEach(function(line){
+      line.applyOptions({ lineVisible: on, axisLabelVisible: on });
+    });
+  });
+  wireToggle("btn-profile", function(on){
+    groups.profile.forEach(function(line){
+      line.applyOptions({ lineVisible: on, axisLabelVisible: on });
+    });
+  });
+  wireToggle("btn-lateral", function(on){ lateralOn = on; drawProfile(); });
+  wireToggle("btn-vwap", function(on){
+    vwapSeries.forEach(function(series){ series.applyOptions({ visible: on }); });
+  });
+  wireToggle("btn-structure", function(on){
+    structureOn = on;
+    if (candleSeries) candleSeries.setMarkers(on ? snappedMarkers(timeframe) : []);
+  });
+  [1, 5, 15].forEach(function(m){
+    $("tf-" + m).addEventListener("click", function(){ applyTimeframe(m); });
+  });
 
   if (typeof LightweightCharts === "undefined"){
     showError("No cargó la librería de gráficos (Lightweight Charts desde el CDN).");
