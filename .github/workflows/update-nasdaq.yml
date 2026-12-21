@@ -2,7 +2,7 @@ name: Actualizar datos del Nasdaq
 
 on:
   schedule:
-    - cron: "*/10 * * * *"   # cada 10 minutos
+    - cron: "*3,13,23,33,43,53* * * *"   # cada 10 minutos
   workflow_dispatch:          # también se puede correr a mano
 
 permissions:
