@@ -5,7 +5,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="page-version" content="2026-12-21-anticache-1">
+<meta name="page-version" content="2026-12-22-guia-1">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Nasdaq ADR — Futuro NQ en vivo</title>
 <meta name="description" content="Gráfico del futuro del Nasdaq (NQ) con niveles del día anterior, perfil de volumen estimado y estructura. Solo visualización.">
@@ -92,12 +92,49 @@
   .structure b{color:var(--text)}
   footer{color:var(--muted);font-size:12.5px;line-height:1.65;padding:2px 6px}
   footer .adr{color:var(--accent2);font-weight:600;letter-spacing:.1em}
+
+  /* ---- Guía de indicadores ---- */
+  #btn-guide{margin-left:auto;flex:none;white-space:nowrap;font-family:inherit;font-size:13.5px;font-weight:700;cursor:pointer;
+    color:#fff;border:1px solid rgba(255,106,43,.7);border-radius:999px;padding:9px 16px;min-height:42px;
+    background:linear-gradient(180deg,rgba(255,106,43,.38),rgba(255,106,43,.16));
+    box-shadow:0 8px 22px rgba(255,106,43,.28),inset 0 1px 0 rgba(255,255,255,.18);transition:all .18s ease}
+  #btn-guide:active{transform:translateY(1px)}
+  #guide-overlay{position:fixed;inset:0;z-index:50;background:rgba(3,4,7,.66);
+    backdrop-filter:blur(4px);opacity:0;pointer-events:none;transition:opacity .25s ease}
+  #guide-overlay.open{opacity:1;pointer-events:auto}
+  #guide-sheet{position:absolute;left:0;right:0;bottom:0;margin:0 auto;max-width:760px;
+    max-height:88dvh;overflow-y:auto;-webkit-overflow-scrolling:touch;
+    background:linear-gradient(170deg,#171b28,#0e1017 60%);border:1px solid var(--line);
+    border-bottom:none;border-radius:24px 24px 0 0;box-shadow:0 -24px 70px rgba(0,0,0,.65);
+    padding:14px 18px calc(26px + env(safe-area-inset-bottom));
+    transform:translateY(105%);transition:transform .32s cubic-bezier(.32,.72,.24,1)}
+  #guide-overlay.open #guide-sheet{transform:translateY(0)}
+  .guide-grab{width:44px;height:5px;border-radius:999px;background:rgba(255,255,255,.22);margin:0 auto 14px}
+  .guide-head{display:flex;align-items:flex-start;gap:12px;margin-bottom:6px}
+  .guide-head h2{font-size:21px;font-weight:700;letter-spacing:-.01em;line-height:1.25}
+  .guide-head p{color:var(--muted);font-size:13.5px;line-height:1.55;margin-top:4px}
+  #btn-guide-close{margin-left:auto;flex:none;width:40px;height:40px;border-radius:50%;cursor:pointer;
+    font-size:17px;color:var(--text);background:linear-gradient(180deg,#1e2333,#141722);
+    border:1px solid var(--line);box-shadow:0 6px 16px rgba(0,0,0,.4)}
+  .guide-item{background:linear-gradient(165deg,#171b28,#10121a);border:1px solid var(--line);
+    border-radius:16px;padding:15px 16px;margin-top:11px;box-shadow:0 10px 26px rgba(0,0,0,.38);
+    position:relative;overflow:hidden}
+  .guide-item::before{content:"";position:absolute;left:0;top:0;bottom:0;width:4px;background:var(--c,#ff6a2b)}
+  .guide-item h3{font-size:15.5px;font-weight:700;display:flex;align-items:center;gap:9px}
+  .guide-item h3 .sw{flex:none;width:22px;height:6px;border-radius:999px;background:var(--c,#ff6a2b);
+    box-shadow:0 0 10px var(--c,#ff6a2b)}
+  .guide-item p{color:#c9cedb;font-size:14px;line-height:1.62;margin-top:7px}
+  .guide-item p b{color:#fff}
+  .guide-item .llega{color:var(--accent2)}
+  .guide-note{color:var(--muted);font-size:13px;line-height:1.65;margin-top:16px;padding:0 2px}
+  .guide-note b{color:var(--text)}
+  @media (min-width:700px){ #guide-sheet{bottom:22px;border-radius:24px;border-bottom:1px solid var(--line)} }
   @media (max-width:480px){ .times{margin-left:0;text-align:left} .card{padding:15px} }
 </style>
 </head>
 <body>
 <div class="wrap">
-  <div class="brand"><span class="dot"></span><b>ADR</b><span id="brand-tf">Nasdaq · futuro NQ · velas de 5 minutos</span></div>
+  <div class="brand"><span class="dot"></span><b>ADR</b><span id="brand-tf">Nasdaq · futuro NQ · velas de 5 minutos</span><button id="btn-guide" aria-haspopup="dialog" aria-controls="guide-sheet">? Guía</button></div>
 
   <section class="card">
     <div class="head">
@@ -153,6 +190,74 @@ POC, VAH y VAL son una estimación, no volumen medido precio por precio. Datos c
   </footer>
 </div>
 
+<div id="guide-overlay" aria-hidden="true">
+  <div id="guide-sheet" role="dialog" aria-modal="true" aria-labelledby="guide-title">
+    <div class="guide-grab"></div>
+    <div class="guide-head">
+      <div>
+        <h2 id="guide-title">Guía de la gráfica</h2>
+        <p>Qué significa cada línea y cada nivel, en palabras simples. Toca fuera o la ✕ para cerrar.</p>
+      </div>
+      <button id="btn-guide-close" aria-label="Cerrar la guía">✕</button>
+    </div>
+      <article class="guide-item" style="--c:#2ebd85">
+        <h3><span class="sw"></span>Las velas y el volumen de abajo</h3>
+        <p>Cada vela resume un pedazo de tiempo: dónde abrió el precio, hasta dónde subió, hasta dónde bajó y dónde cerró. <b>Verde</b> si cerró subiendo, <b>roja</b> si cerró bajando. Abajo, las barritas son el <b>volumen</b>: cuántos contratos se negociaron en ese momento.</p>
+        <p class="llega"><b>Cuando el precio llega ahí:</b> Velas grandes con mucho volumen = movimiento con fuerza y mucha gente participando. Velas pequeñas con poco volumen = el mercado está dudando.</p>
+      </article>
+      <article class="guide-item" style="--c:#7aa2ff">
+        <h3><span class="sw"></span>Perfil de volumen (las barras del lado derecho)</h3>
+        <p>Imagina que giras el volumen de costado: en vez de decir <i>cuándo</i> se negoció, dice <i>a qué precio</i> se negoció más. Las barras largas son precios donde hubo mucha pelea entre compradores y vendedores; las cortas, precios por donde el precio solo pasó de largo.</p>
+        <p class="llega"><b>Cuando el precio llega ahí:</b> Cuando el precio vuelve a una zona de barras largas, suele frenarse o rebotar, porque ahí mucha gente tiene posiciones y defiende su precio. Donde las barras son cortas, el precio suele pasar rápido.</p>
+      </article>
+      <article class="guide-item" style="--c:#c792ff">
+        <h3><span class="sw"></span>POC — el precio más negociado</h3>
+        <p>Es la barra más larga del perfil, marcada en morado: el precio exacto donde más contratos cambiaron de manos en la sesión. Es como la «casa» del precio, el punto donde compradores y vendedores estuvieron más de acuerdo.</p>
+        <p class="llega"><b>Cuando el precio llega ahí:</b> El precio tiende a volver al POC como un imán. Si está por encima y baja hasta él, ahí se decide: si lo respeta y rebota, sigue el ánimo comprador; si lo pierde, el ánimo puede cambiar.</p>
+      </article>
+      <article class="guide-item" style="--c:#7aa2ff">
+        <h3><span class="sw"></span>VAH y VAL — la zona de valor</h3>
+        <p>Entre el <b>VAH</b> (arriba) y el <b>VAL</b> (abajo) ocurrió cerca del 70% de todo lo negociado: es la zona que el mercado consideró «precio justo» en la sesión. Fuera de esa zona, el precio se considera caro (arriba del VAH) o barato (abajo del VAL) frente a lo negociado.</p>
+        <p class="llega"><b>Cuando el precio llega ahí:</b> Si el precio sale de la zona y se devuelve, suele regresar hacia el POC. Si sale y se queda fuera con fuerza, puede estar empezando un movimiento nuevo.</p>
+      </article>
+      <article class="guide-item" style="--c:#22d3ee">
+        <h3><span class="sw"></span>VWAP turquesa y sus bandas</h3>
+        <p>El VWAP es el <b>precio promedio del día pesado por volumen</b>: no promedia precios, promedia dónde realmente se negoció el dinero. Por eso los operadores grandes lo miran tanto: es su referencia de «precio justo» de la sesión. Las bandas punteadas miden qué tan lejos está el precio de ese promedio.</p>
+        <p class="llega"><b>Cuando el precio llega ahí:</b> Precio por encima del VWAP: el ánimo del día es comprador. Por debajo: vendedor. Si se aleja hasta la banda exterior, está estirado y a menudo regresa hacia el VWAP a respirar.</p>
+      </article>
+      <article class="guide-item" style="--c:#f5b544">
+        <h3><span class="sw"></span>Nodos históricos (líneas ámbar)</h3>
+        <p>Son los precios donde más volumen se concentró en los <b>últimos 3 meses</b>, no solo hoy. El porcentaje dice qué parte de todo ese volumen histórico quedó en esa banda: entre más alto, más importante es el nivel. Son como cicatrices que el mercado recuerda.</p>
+        <p class="llega"><b>Cuando el precio llega ahí:</b> Cuando el precio regresa a un nodo después de días o semanas, ahí suele haber reacción: freno, rebote o ruptura con fuerza. Por eso quedan marcados en todas las temporalidades.</p>
+      </article>
+      <article class="guide-item" style="--c:#ff6a2b">
+        <h3><span class="sw"></span>Día anterior (cierre, máximo y mínimo)</h3>
+        <p>Las líneas naranjas marcan dónde cerró, hasta dónde subió y hasta dónde bajó el precio ayer. Son los niveles que todo el mundo tiene en su pantalla al abrir el mercado: referencias de memoria colectiva.</p>
+        <p class="llega"><b>Cuando el precio llega ahí:</b> Abrir por encima del máximo de ayer muestra fuerza compradora; perder el mínimo de ayer, debilidad. El cierre anterior actúa como frontera: por encima, el día va ganando; por debajo, va perdiendo.</p>
+      </article>
+      <article class="guide-item" style="--c:#f6465d">
+        <h3><span class="sw"></span>Estructura (las flechas)</h3>
+        <p>Las flechas marcan los últimos giros: techos y pisos locales de la sesión. Leyéndolos en orden se ve la historia: techos y pisos cada vez más altos = tendencia subiendo; cada vez más bajos = bajando; mezclados = mercado de lado, sin dirección clara.</p>
+        <p class="llega"><b>Cuando el precio llega ahí:</b> Si el precio rompe el último techo con fuerza, la estructura cambia a favor de los compradores; si pierde el último piso, a favor de los vendedores.</p>
+      </article>
+      <article class="guide-item" style="--c:#ffb487">
+        <h3><span class="sw"></span>Temporalidades (1 min a 1 semana)</h3>
+        <p>Es el zoom del tiempo: cada vela dura 1 minuto, 5, 15, 4 horas, 1 día o 1 semana. Las cortas muestran el detalle y el ruido; las largas muestran la película completa. El VWAP y las flechas solo aparecen en las cortas, porque son herramientas del día.</p>
+        <p class="llega"><b>Cuando el precio llega ahí:</b> Un nivel que se ve en varias temporalidades a la vez (por ejemplo un nodo en 5 minutos y también en 1 día) pesa más: más ojos lo están mirando.</p>
+      </article>
+      <article class="guide-item" style="--c:#9aa1b1">
+        <h3><span class="sw"></span>La magia está en la confluencia</h3>
+        <p>Ninguna línea manda sola. La «magia» aparece cuando <b>varios niveles coinciden en el mismo precio</b>: por ejemplo el POC, el VWAP y un nodo histórico pegados. Ahí se juntan las razones de muchos operadores distintos, y el precio suele reaccionar con más respeto.</p>
+        <p class="llega"><b>Cuando el precio llega ahí:</b> Cuando veas dos o tres niveles abrazados en un mismo punto y el precio llegando ahí, ese es el momento de mirar con más atención.</p>
+      </article>
+    <p class="guide-note"><b>Honestidad ante todo:</b> el perfil, el POC, el VAH, el VAL y los nodos son una
+    <b>estimación</b> calculada con velas, no el volumen medido precio por precio (tick) de una plataforma
+    profesional. Los datos llegan con <b>10 a 15 minutos de atraso</b>. Esta página solo muestra información:
+    no compra ni vende nada, no predice el futuro y ningún nivel garantiza ganancias. Sirve para entender
+    dónde está parado el precio y qué zonas merecen respeto.</p>
+  </div>
+</div>
+
 <script>
 (function(){
   "use strict";
@@ -163,7 +268,7 @@ POC, VAH y VAL son una estimación, no volumen medido precio por precio. Datos c
   var vwapSeries = [], data = null, timeframe = 5;
   var lateralOn = true, structureOn = true, profileCalc = null, lastVwap = null;
   var shownLength = 0, refreshing = false;
-  var PAGE_VERSION = "2026-12-21-anticache-1";
+  var PAGE_VERSION = "2026-12-22-guia-1";
 
   function showError(msg){
     var el = $("alert-error");
@@ -613,6 +718,24 @@ POC, VAH y VAL son una estimación, no volumen medido precio por precio. Datos c
   });
   [1, 5, 15, 240, 1440, 10080].forEach(function(m){
     $("tf-" + m).addEventListener("click", function(){ applyTimeframe(m); });
+  });
+
+
+  // ---- Guía de indicadores: abrir/cerrar la hoja ----
+  var guideOverlay = $("guide-overlay");
+  function setGuide(open){
+    guideOverlay.classList.toggle("open", open);
+    guideOverlay.setAttribute("aria-hidden", open ? "false" : "true");
+    document.body.style.overflow = open ? "hidden" : "";
+    if (open) $("guide-sheet").scrollTop = 0;
+  }
+  $("btn-guide").addEventListener("click", function(){ setGuide(true); });
+  $("btn-guide-close").addEventListener("click", function(){ setGuide(false); });
+  guideOverlay.addEventListener("click", function(e){
+    if (e.target === guideOverlay) setGuide(false);
+  });
+  document.addEventListener("keydown", function(e){
+    if (e.key === "Escape") setGuide(false);
   });
 
   if (typeof LightweightCharts === "undefined"){
