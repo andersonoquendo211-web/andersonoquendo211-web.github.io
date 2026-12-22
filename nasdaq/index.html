@@ -2,6 +2,10 @@
 <html lang="es">
 <head>
 <meta charset="UTF-8">
+<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+<meta http-equiv="Pragma" content="no-cache">
+<meta http-equiv="Expires" content="0">
+<meta name="page-version" content="2026-12-21-anticache-1">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Nasdaq ADR — Futuro NQ en vivo</title>
 <meta name="description" content="Gráfico del futuro del Nasdaq (NQ) con niveles del día anterior, perfil de volumen estimado y estructura. Solo visualización.">
@@ -158,6 +162,8 @@ POC, VAH y VAL son una estimación, no volumen medido precio por precio. Datos c
   var markers = [], candleSeries = null, volSeries = null, chart = null;
   var vwapSeries = [], data = null, timeframe = 5;
   var lateralOn = true, structureOn = true, profileCalc = null, lastVwap = null;
+  var shownLength = 0, refreshing = false;
+  var PAGE_VERSION = "2026-12-21-anticache-1";
 
   function showError(msg){
     var el = $("alert-error");
@@ -350,7 +356,14 @@ POC, VAH y VAL son una estimación, no volumen medido precio por precio. Datos c
     return regroupWeekly(data.daily || []);
   }
 
-  function applyTimeframe(minutes){
+  function applyTimeframe(minutes, keepView){
+    var oldRange = null, followEnd = false;
+    if (keepView && chart){
+      try {
+        oldRange = chart.timeScale().getVisibleLogicalRange();
+        followEnd = !!(oldRange && shownLength && oldRange.to >= shownLength - 3);
+      } catch (e) {}
+    }
     timeframe = minutes;
     [1, 5, 15, 240, 1440, 10080].forEach(function(m){
       var b = $("tf-" + m), on = m === minutes;
@@ -386,17 +399,26 @@ POC, VAH y VAL son una estimación, no volumen medido precio por precio. Datos c
     });
 
     candleSeries.setMarkers(structureOn && minutes <= 15 ? snappedMarkers(minutes) : []);
-    var keep = {1:180, 5:300, 15:220, 240:140, 1440:200}[minutes];
-    if (keep && shown.length > keep){
+    var delta = shown.length - shownLength;
+    shownLength = shown.length;
+    if (keepView && oldRange){
+      var shift = followEnd && delta > 0 ? delta : 0;
       chart.timeScale().setVisibleLogicalRange(
-        { from: shown.length - keep, to: shown.length + 2 });
+        { from: oldRange.from + shift, to: oldRange.to + shift });
     } else {
-      chart.timeScale().fitContent();
+      var keep = {1:180, 5:300, 15:220, 240:140, 1440:200}[minutes];
+      if (keep && shown.length > keep){
+        chart.timeScale().setVisibleLogicalRange(
+          { from: shown.length - keep, to: shown.length + 2 });
+      } else {
+        chart.timeScale().fitContent();
+      }
     }
     requestAnimationFrame(drawProfile);
   }
 
   function render(d){
+    var firstRender = !chart;
     data = d;
     var candles = d.candles;
     var last = candles[candles.length - 1];
@@ -409,22 +431,26 @@ POC, VAH y VAL son una estimación, no volumen medido precio por precio. Datos c
     var chg = $("change");
     chg.textContent = (diff >= 0 ? "▲ +" : "▼ ") + fmt(diff) +
                       "  (" + (pct >= 0 ? "+" : "") + pct.toFixed(2) + "%)";
-    chg.classList.add(diff >= 0 ? "up" : "down");
+    chg.classList.toggle("up", diff >= 0);
+    chg.classList.toggle("down", diff < 0);
+    $("alert-error").classList.remove("show");
 
     var lastDate = new Date(last.time * 1000);
     $("t-ny").textContent = fmtTime(lastDate, "America/New_York");
     $("t-bog").textContent = fmtTime(lastDate, "America/Bogota");
 
     var ageMin = (Date.now() - new Date(d.updated_at).getTime()) / 60000;
+    var st = $("alert-stale");
     if (ageMin > 30){
-      var st = $("alert-stale");
       st.innerHTML = "<b>Ojo: el dato puede estar viejo</b> (se actualizó hace " +
         Math.round(ageMin) + " minutos). Si el mercado está cerrado, es normal: " +
         "el precio queda quieto hasta la próxima apertura.";
       st.classList.add("show");
+    } else {
+      st.classList.remove("show");
     }
 
-    chart = LightweightCharts.createChart($("chart"), {
+    if (firstRender) chart = LightweightCharts.createChart($("chart"), {
       autoSize: true,
       layout: { background: { type: "solid", color: "transparent" },
                 textColor: "#9aa1b1", fontFamily: "'Geist Mono', monospace", fontSize: 11 },
@@ -447,37 +473,45 @@ POC, VAH y VAL son una estimación, no volumen medido precio por precio. Datos c
       } }
     });
 
-    candleSeries = chart.addCandlestickSeries({
-      upColor: "#2ebd85", downColor: "#f6465d",
-      wickUpColor: "#2ebd85", wickDownColor: "#f6465d",
-      borderVisible: false
-    });
+    if (firstRender){
+      candleSeries = chart.addCandlestickSeries({
+        upColor: "#2ebd85", downColor: "#f6465d",
+        wickUpColor: "#2ebd85", wickDownColor: "#f6465d",
+        borderVisible: false
+      });
 
-    volSeries = chart.addHistogramSeries({
-      priceFormat: { type: "volume" }, priceScaleId: "",
-      lastValueVisible: false, priceLineVisible: false
-    });
-    volSeries.priceScale().applyOptions({ scaleMargins: { top: 0.82, bottom: 0 },
-                                          visible: false });
+      volSeries = chart.addHistogramSeries({
+        priceFormat: { type: "volume" }, priceScaleId: "",
+        lastValueVisible: false, priceLineVisible: false
+      });
+      volSeries.priceScale().applyOptions({ scaleMargins: { top: 0.82, bottom: 0 },
+                                            visible: false });
 
-    var vwapStyles = [
-      { color: "#22d3ee", lineWidth: 2, title: "VWAP" },
-      { color: "rgba(34,211,238,.45)", lineWidth: 1,
-        lineStyle: LightweightCharts.LineStyle.Dashed },
-      { color: "rgba(34,211,238,.45)", lineWidth: 1,
-        lineStyle: LightweightCharts.LineStyle.Dashed },
-      { color: "rgba(199,146,255,.40)", lineWidth: 1,
-        lineStyle: LightweightCharts.LineStyle.Dashed },
-      { color: "rgba(255,150,130,.40)", lineWidth: 1,
-        lineStyle: LightweightCharts.LineStyle.Dashed }
-    ];
-    vwapSeries = vwapStyles.map(function(st, i){
-      return chart.addLineSeries(Object.assign({
-        priceLineVisible: false, lastValueVisible: i === 0,
-        crosshairMarkerVisible: false
-      }, st));
-    });
+      var vwapStyles = [
+        { color: "#22d3ee", lineWidth: 2, title: "VWAP" },
+        { color: "rgba(34,211,238,.45)", lineWidth: 1,
+          lineStyle: LightweightCharts.LineStyle.Dashed },
+        { color: "rgba(34,211,238,.45)", lineWidth: 1,
+          lineStyle: LightweightCharts.LineStyle.Dashed },
+        { color: "rgba(199,146,255,.40)", lineWidth: 1,
+          lineStyle: LightweightCharts.LineStyle.Dashed },
+        { color: "rgba(255,150,130,.40)", lineWidth: 1,
+          lineStyle: LightweightCharts.LineStyle.Dashed }
+      ];
+      vwapSeries = vwapStyles.map(function(st, i){
+        return chart.addLineSeries(Object.assign({
+          priceLineVisible: false, lastValueVisible: i === 0,
+          crosshairMarkerVisible: false
+        }, st));
+      });
+    }
 
+    Object.keys(groups).forEach(function(g){
+      groups[g].forEach(function(line){
+        try { candleSeries.removePriceLine(line); } catch (e) {}
+      });
+      groups[g] = [];
+    });
     priceLine(candleSeries, d.previous_day.close, "#ffb487", "Cierre ant.", "prev", false);
     priceLine(candleSeries, d.previous_day.high,  "#ff6a2b", "Máx. ant.",   "prev", true);
     priceLine(candleSeries, d.previous_day.low,   "#ff6a2b", "Mín. ant.",   "prev", true);
@@ -502,16 +536,29 @@ POC, VAH y VAL son una estimación, no volumen medido precio por precio. Datos c
     });
 
     profileCalc = computeProfile(sessionCandles(d));
-    applyTimeframe(5);
+    applyTimeframe(firstRender ? 5 : timeframe, !firstRender);
+    // Respetar los botones tal como los dejó Anderson al refrescar.
+    [["btn-prev","prev"],["btn-profile","profile"],["btn-nodes","nodes"]]
+      .forEach(function(pair){
+        var on = $(pair[0]).classList.contains("on");
+        groups[pair[1]].forEach(function(line){
+          line.applyOptions({ lineVisible: on, axisLabelVisible: on });
+        });
+      });
+    var vwapOn = $("btn-vwap").classList.contains("on");
+    vwapSeries.forEach(function(series){ series.applyOptions({ visible: vwapOn }); });
 
-    chart.timeScale().subscribeVisibleLogicalRangeChange(function(){
+    if (!firstRender) { /* suscripciones ya puestas */ }
+    else chart.timeScale().subscribeVisibleLogicalRangeChange(function(){
       requestAnimationFrame(drawProfile);
     });
-    chart.subscribeCrosshairMove(function(){ drawProfile(); });
-    if (window.ResizeObserver){
-      new ResizeObserver(function(){ drawProfile(); }).observe($("chart-wrap"));
+    if (firstRender){
+      chart.subscribeCrosshairMove(function(){ drawProfile(); });
+      if (window.ResizeObserver){
+        new ResizeObserver(function(){ drawProfile(); }).observe($("chart-wrap"));
+      }
+      window.addEventListener("resize", drawProfile);
     }
-    window.addEventListener("resize", drawProfile);
 
     $("levels").innerHTML =
       levelCard("VWAP sesión", lastVwap, "#22d3ee") +
@@ -572,16 +619,50 @@ POC, VAH y VAL son una estimación, no volumen medido precio por precio. Datos c
     showError("No cargó la librería de gráficos (Lightweight Charts desde el CDN).");
     return;
   }
-  fetch("data/market.json", { cache: "no-store" })
-    .then(function(r){
-      if (!r.ok) throw new Error("HTTP " + r.status);
-      return r.json();
-    })
-    .then(function(d){
-      if (!d.candles || !d.candles.length) throw new Error("JSON sin velas");
-      render(d);
-    })
-    .catch(function(e){ showError("Detalle: " + e.message + "."); });
+  function loadData(isRefresh){
+    if (refreshing) return;
+    refreshing = true;
+    // Anti-caché doble: no-store + parámetro único en cada petición,
+    // para que el navegador nunca sirva un market.json viejo.
+    fetch("data/market.json?v=" + Date.now(), { cache: "no-store" })
+      .then(function(r){
+        if (!r.ok) throw new Error("HTTP " + r.status);
+        return r.json();
+      })
+      .then(function(d){
+        if (!d.candles || !d.candles.length) throw new Error("JSON sin velas");
+        render(d);
+      })
+      .catch(function(e){
+        // Si ya hay datos en pantalla, un refresco fallido no los borra.
+        if (!isRefresh || !data) showError("Detalle: " + e.message + ".");
+      })
+      .then(function(){ refreshing = false; });
+  }
+
+  // Si se publica una versión nueva de esta página, recargarla sola
+  // con parámetro anti-caché para no quedarse en la versión vieja.
+  function checkPageVersion(){
+    fetch("index.html?v=" + Date.now(), { cache: "no-store" })
+      .then(function(r){ return r.ok ? r.text() : null; })
+      .then(function(html){
+        if (!html) return;
+        var m = html.match(/name="page-version" content="([^"]+)"/);
+        if (m && m[1] !== PAGE_VERSION){
+          location.replace(location.pathname + "?actualizado=" + Date.now());
+        }
+      })
+      .catch(function(){});
+  }
+
+  loadData(false);
+  // Datos frescos cada 2 minutos sin recargar la página;
+  // revisión de versión nueva cada 5 minutos.
+  setInterval(function(){ loadData(true); }, 2 * 60 * 1000);
+  setInterval(checkPageVersion, 5 * 60 * 1000);
+  document.addEventListener("visibilitychange", function(){
+    if (!document.hidden){ loadData(true); checkPageVersion(); }
+  });
 })();
 </script>
 </body>
