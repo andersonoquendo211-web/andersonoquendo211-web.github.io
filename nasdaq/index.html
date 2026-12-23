@@ -5,7 +5,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="page-version" content="2026-12-22-guia-1">
+<meta name="page-version" content="2026-12-23-vercel-1">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Nasdaq ADR — Futuro NQ en vivo</title>
 <meta name="description" content="Gráfico del futuro del Nasdaq (NQ) con niveles del día anterior, perfil de volumen estimado y estructura. Solo visualización.">
@@ -268,7 +268,9 @@ POC, VAH y VAL son una estimación, no volumen medido precio por precio. Datos c
   var vwapSeries = [], data = null, timeframe = 5;
   var lateralOn = true, structureOn = true, profileCalc = null, lastVwap = null;
   var shownLength = 0, refreshing = false;
-  var PAGE_VERSION = "2026-12-22-guia-1";
+  var PAGE_VERSION = "2026-12-23-vercel-1";
+  // Datos en vivo desde Vercel; si ese punto falla, respaldo local.
+  var LIVE_URL = "https://nasdaq-adr-en-vivo.vercel.app/api/market";
 
   function showError(msg){
     var el = $("alert-error");
@@ -745,13 +747,16 @@ POC, VAH y VAL son una estimación, no volumen medido precio por precio. Datos c
   function loadData(isRefresh){
     if (refreshing) return;
     refreshing = true;
-    // Anti-caché doble: no-store + parámetro único en cada petición,
-    // para que el navegador nunca sirva un market.json viejo.
-    fetch("data/market.json?v=" + Date.now(), { cache: "no-store" })
-      .then(function(r){
+    // Primero el punto en vivo de Vercel (caché de borde de 60 s);
+    // si falla, respaldo al data/market.json de esta misma página.
+    function fetchJson(url){
+      return fetch(url, { cache: "no-store" }).then(function(r){
         if (!r.ok) throw new Error("HTTP " + r.status);
         return r.json();
-      })
+      });
+    }
+    fetchJson(LIVE_URL)
+      .catch(function(){ return fetchJson("data/market.json?v=" + Date.now()); })
       .then(function(d){
         if (!d.candles || !d.candles.length) throw new Error("JSON sin velas");
         render(d);
